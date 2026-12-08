@@ -1,0 +1,309 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Elderly Fall Detection — Edge Inference Demo</title>
+<style>
+  :root{--bg:#0a0b10;--panel:#111520;--panel2:#0d1119;--line:#1f2634;--text:#e8edf6;--muted:#8391a8;
+    --teal:#2ee6a8;--red:#ff5470;--amber:#ffb648;--blue:#6aa8ff}
+  *{box-sizing:border-box}
+  body{margin:0;background:radial-gradient(900px 500px at 15% -10%,#152036 0%,var(--bg) 60%);color:var(--text);
+    font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:22px 20px 44px}
+  .wrap{max-width:1220px;margin:0 auto}
+  header{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end;justify-content:space-between;margin-bottom:18px}
+  h1{font-size:22px;margin:0;letter-spacing:-.02em}
+  .sub{color:var(--muted);font-size:13px;margin-top:4px}
+  .toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+  .seg{display:flex;background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  .seg button{background:none;border:0;color:var(--muted);padding:8px 14px;font-size:12.5px;font-weight:600;cursor:pointer;font-family:inherit}
+  .seg button.on{background:#12352c;color:var(--teal)}
+  .btn{background:#17323f;border:1px solid #245a72;color:#8fd8ff;font-family:inherit;font-size:12px;font-weight:700;
+    padding:9px 14px;border-radius:10px;cursor:pointer}
+  .btn:hover{background:#1d4253}
+  .btn.danger{background:#3a1119;border-color:#6b2233;color:#ffb3bf}
+  .btn.danger:hover{background:#4a1620}
+  .link{display:flex;align-items:center;gap:8px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 12px;font-size:12.5px;cursor:pointer;user-select:none}
+  .dot{width:9px;height:9px;border-radius:50%;background:var(--teal);box-shadow:0 0 10px currentColor;color:var(--teal)}
+  .dot.down{background:var(--red);color:var(--red)}
+  .grid{display:grid;grid-template-columns:1.5fr 1fr;gap:16px}
+  @media(max-width:980px){.grid{grid-template-columns:1fr}}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+  .panel h2{font-size:12px;letter-spacing:.13em;text-transform:uppercase;color:var(--muted);margin:0 0 12px;font-weight:700}
+  canvas{width:100%;display:block;border-radius:10px;background:var(--panel2)}
+  .stages{display:flex;gap:6px;margin:14px 0 4px;flex-wrap:wrap}
+  .stage{flex:1;min-width:88px;text-align:center;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;
+    padding:9px 6px;border-radius:9px;background:var(--panel2);border:1px solid var(--line);color:#55627a}
+  .stage.on{color:#0a0b10;background:var(--blue);border-color:var(--blue)}
+  .stage.impact.on{background:var(--amber);border-color:var(--amber)}
+  .stage.fall.on{background:var(--red);border-color:var(--red);color:#fff}
+  .alert{margin-top:14px;padding:14px;border-radius:12px;border:1px solid var(--line);background:var(--panel2)}
+  .alert.hot{border-color:#5c1f2b;background:#1e0f14}
+  .alert .big{font-size:15px;font-weight:700;display:flex;align-items:center;gap:9px}
+  .alert .meta{color:var(--muted);font-size:12px;margin-top:6px;line-height:1.6}
+  .tag{font-size:10.5px;font-weight:700;padding:3px 8px;border-radius:999px;border:1px solid #2b4a3d;color:var(--teal);background:#0e2019}
+  .tag.red{color:#ffb3bf;border-color:#5c1f2b;background:#2a0f16}
+  .stat{display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px solid #172033;font-size:12.5px}
+  .stat span{color:var(--muted)}
+  .stat b{font-variant-numeric:tabular-nums}
+  .log{height:250px;overflow:auto;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;line-height:1.55;margin-top:12px}
+  .log div{padding:5px 2px;border-bottom:1px solid #161e2c;display:flex;gap:8px}
+  .log .t{color:#4b5a72;flex:0 0 60px}
+  .log .b{color:#c9d6e8}
+  .log .bad{color:#ff8b9d}
+  .privacy{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+  .pbox{background:var(--panel2);border:1px solid var(--line);border-radius:11px;padding:11px}
+  .pbox .k{font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);font-weight:700}
+  .pbox .v{font-size:16px;font-weight:700;margin-top:5px;font-variant-numeric:tabular-nums}
+  .note{color:#5c6b83;font-size:11.5px;margin-top:12px;line-height:1.55}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Elderly Fall Detection — Local Edge Inference</h1>
+      <div class="sub">Accelerometer stream scored on the premise · free-fall → impact → stillness</div>
+    </div>
+    <div class="toolbar">
+      <div class="seg" id="modeSeg">
+        <button data-mode="edge" class="on">Edge inference</button>
+        <button data-mode="cloud">Cloud-only</button>
+      </div>
+      <div class="link" id="linkBtn"><span class="dot" id="linkDot"></span><span id="linkTxt">WAN link up</span></div>
+      <button class="btn danger" id="fallBtn">Simulate fall</button>
+      <button class="btn" id="sitBtn">Sit down fast</button>
+    </div>
+  </header>
+
+  <div class="grid">
+    <div>
+      <div class="panel">
+        <h2>Accelerometer magnitude (g) — edge node input</h2>
+        <canvas id="chart" height="230"></canvas>
+        <div class="stages">
+          <div class="stage" data-s="idle">Monitoring</div>
+          <div class="stage" data-s="freefall">Free-fall</div>
+          <div class="stage impact" data-s="impact">Impact</div>
+          <div class="stage" data-s="still">Post-impact</div>
+          <div class="stage fall" data-s="fall">Fall confirmed</div>
+        </div>
+        <div class="alert" id="alertBox">
+          <div class="big" id="alertTitle">All clear</div>
+          <div class="meta" id="alertMeta">Resident stable · local model listening for a fall pattern</div>
+        </div>
+      </div>
+      <div class="panel" style="margin-top:16px">
+        <h2>Alert log — caregiver notification</h2>
+        <div class="log" id="log"></div>
+      </div>
+    </div>
+
+    <div>
+      <div class="panel">
+        <h2>Pipeline status</h2>
+        <div class="stat"><span>Processing location</span><b id="sWhere">Local edge node</b></div>
+        <div class="stat"><span>Last alert latency</span><b id="sLat">—</b></div>
+        <div class="stat"><span>Falls confirmed</span><b id="sFalls">0</b></div>
+        <div class="stat"><span>False positives</span><b id="sFp">0</b></div>
+        <div class="stat"><span>Alerts delivered</span><b id="sDeliv">0</b></div>
+        <div class="privacy">
+          <div class="pbox"><div class="k">Raw stream leaving home</div><div class="v" id="pRaw">0 B</div></div>
+          <div class="pbox"><div class="k">Avg latency</div><div class="v" id="pLat">—</div></div>
+        </div>
+        <div class="note">Edge mode keeps the raw accelerometer/video stream on the device and sends only a structured alert. Cloud-only mode pushes every frame upstream, so alerts wait on the WAN and disappear when it drops.</div>
+      </div>
+      <div class="panel" style="margin-top:16px">
+        <h2>Cloud vs edge (this run)</h2>
+        <div class="stat"><span>Uplink used</span><b id="sUp">0 kB</b></div>
+        <div class="stat"><span>Events detected locally</span><b id="sLocal">0</b></div>
+        <div class="stat"><span>Queued during outage</span><b id="sQueue">0</b></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+let mode='edge', linkUp=true;
+let accel=1, gyro=0, ts=0;
+const trace=[];
+const MAXP=420;
+let fsm='idle', fsmT={};
+let script=null, scriptStart=0, scriptName='';
+let falls=0, falsePos=0, delivered=0, localEvents=0, queued=0;
+let rawBytes=0, latencies=[];
+let pendingAlert=null;
+
+/* ---------- UI ---------- */
+document.querySelectorAll('#modeSeg button').forEach(b=>b.onclick=()=>{
+  mode=b.dataset.mode;
+  document.querySelectorAll('#modeSeg button').forEach(x=>x.classList.toggle('on',x===b));
+  $('#sWhere').textContent = mode==='edge' ? 'Local edge node' : 'Remote cloud (WAN)';
+  addLog(mode==='edge' ? 'pipeline: inference moved to edge node — raw stream stays on premise'
+                       : 'pipeline: frames streaming upstream, decision made in cloud','');
+});
+$('#linkBtn').onclick=()=>{
+  linkUp=!linkUp;
+  $('#linkDot').classList.toggle('down',!linkUp);
+  $('#linkTxt').textContent = linkUp?'WAN link up':'WAN link DOWN';
+  addLog(linkUp?'network: WAN restored':'network: WAN outage — no cloud reachability', linkUp?'':'bad');
+  if(linkUp && pendingAlert){ pendingAlert.fire(); pendingAlert=null; }
+};
+
+/* ---------- sensor scripts ---------- */
+const FALL_SCRIPT = [
+  {d:220, a:1.02, g:6,  n:'walking'},
+  {d:260, a:0.28, g:44, n:'free-fall'},
+  {d:160, a:3.70, g:150,n:'impact'},
+  {d:1300,a:0.94, g:7,  n:'still'}
+];
+const SIT_SCRIPT = [
+  {d:200, a:1.35, g:12, n:'standing'},
+  {d:180, a:2.05, g:55, n:'lowering quickly'},
+  {d:1500,a:0.99, g:5,  n:'seated'}
+];
+function runScript(list,name){ script=list; scriptStart=performance.now(); scriptName=name; }
+$('#fallBtn').onclick=()=>{ runScript(FALL_SCRIPT,'fall'); addLog('sensor: resident movement pattern begins','') };
+$('#sitBtn').onclick=()=>{ runScript(SIT_SCRIPT,'sit'); addLog('sensor: quick lowering motion (non-fall test)','') };
+
+/* ---------- detection state machine ---------- */
+function setStage(s){
+  document.querySelectorAll('.stage').forEach(e=>e.classList.toggle('on', e.dataset.s===s));
+}
+function addLog(text, cls){
+  const d=document.createElement('div');
+  d.innerHTML=`<span class="t">${(ts).toFixed(1).padStart(6,'0')}s</span><span class="b ${cls||''}">${text}</span>`;
+  $('#log').prepend(d);
+  while($('#log').children.length>80) $('#log').lastChild.remove();
+}
+
+function detect(now){
+  if(fsm==='cooldown'){ if(now>fsmT.cd+2500) fsm='idle'; return; }
+  if(fsm==='idle'){
+    if(accel<0.55){ fsm='freefall'; fsmT.freefall=now; setStage('freefall'); }
+  } else if(fsm==='freefall'){
+    if(now-fsmT.freefall>700){ fsm='idle'; setStage('idle'); }
+    else if(accel>2.2){ fsm='impact'; fsmT.impact=now; setStage('impact'); }
+  } else if(fsm==='impact'){
+    if(accel<1.25 && now-fsmT.impact>380){ fsm='still'; fsmT.still=now; setStage('still'); }
+    else if(now-fsmT.impact>1500){ fsm='cooldown'; fsmT.cd=now; setStage('idle'); }
+  } else if(fsm==='still'){
+    if(accel>1.6){ fsm='cooldown'; fsmT.cd=now; falsePos++; $('#sFp').textContent=falsePos; setStage('idle'); addLog('edge: pattern broken — no alert (motion resumed)',''); }
+    else if(now-fsmT.still>450){ fsm='fall'; confirmFall(now); }
+  } else if(fsm==='fall'){
+    if(now>fsmT.conf+2600){ fsm='cooldown'; fsmT.cd=now; setStage('idle'); }
+  }
+}
+
+function confirmFall(now){
+  fsmT.conf=now;
+  setStage('fall');
+  falls++; localEvents++;
+  $('#sFalls').textContent=falls; $('#sLocal').textContent=localEvents;
+
+  const t0=performance.now();
+  const box=$('#alertBox');
+  box.classList.add('hot');
+  $('#alertTitle').innerHTML='<span class="tag red">ALERT</span> Fall detected — Room 204';
+
+  if(mode==='edge'){
+    const compute = 8 + Math.random()*11;            // local inference
+    latencies.push(compute);
+    deliver('edge', compute, now);
+    setTimeout(()=>{}, 0);
+  } else {
+    $('#alertMeta').textContent='Streaming evidence upstream to cloud classifier…';
+    const fire=()=>{
+      const lat = 420 + Math.random()*380;
+      latencies.push(lat);
+      deliver('cloud', lat, now);
+    };
+    if(linkUp) setTimeout(fire, 420);
+    else { pendingAlert={fire}; queued++; $('#sQueue').textContent=queued;
+      addLog('cloud: alert undeliverable — no WAN. No caregiver notified.','bad');
+      $('#alertMeta').textContent='Cloud unreachable. Alert is not being sent to caregivers.';
+    }
+  }
+  setTimeout(()=>{ box.classList.remove('hot'); $('#alertTitle').textContent='All clear';
+    $('#alertMeta').textContent='Resident stable · local model listening for a fall pattern'; }, 6000);
+}
+
+function deliver(via, lat, now){
+  delivered++;
+  $('#sDeliv').textContent=delivered;
+  const avg = latencies.reduce((a,b)=>a+b,0)/latencies.length;
+  $('#sLat').textContent = lat.toFixed(0)+' ms';
+  $('#pLat').textContent = avg.toFixed(0)+' ms';
+  $('#alertMeta').textContent = `Caregiver notified via ${via} in ${lat.toFixed(0)} ms · alert carries timestamp, room and confidence`;
+  addLog(`alert: FALL → nurse station (${via}, ${lat.toFixed(0)} ms)`, 'bad');
+  if(via==='edge') addLog('privacy: raw frames discarded locally · 210 B summary sent','');
+}
+
+/* ---------- sensor simulation ---------- */
+function sampleSensor(now){
+  if(script){
+    const el = now - scriptStart;
+    let acc=0, cur=null;
+    for(const s of script){ if(el < acc+s.d){ cur=s; break; } acc+=s.d; }
+    if(!cur){ script=null; } else {
+      accel = cur.a + (Math.random()-0.5)*0.09;
+      gyro  = cur.g + (Math.random()-0.5)*6;
+      if(window._phase!==cur.n){ window._phase=cur.n; }
+      return;
+    }
+  }
+  if(fsm==='fall' || fsm==='still'){ accel = 0.96 + (Math.random()-0.5)*0.05; gyro=5+(Math.random()-0.5)*4; }
+  else { accel = 1.0 + Math.sin(ts*2.2)*0.05 + (Math.random()-0.5)*0.16; gyro = 12+Math.random()*18; }
+}
+
+/* ---------- render ---------- */
+const cv=$('#chart'), ctx=cv.getContext('2d');
+function fit(){ const r=cv.getBoundingClientRect(), dpr=devicePixelRatio||1;
+  cv.width=r.width*dpr; cv.height=230*dpr; ctx.setTransform(dpr,0,0,dpr,0,0); }
+window.addEventListener('resize',fit);
+
+function render(){
+  const W=cv.clientWidth,H=230,pad=24;
+  ctx.clearRect(0,0,W,H);
+  const maxV=4.2, y=v=>H-pad-(Math.min(v,maxV)/maxV)*(H-pad*2);
+  ctx.strokeStyle='#18202e'; ctx.lineWidth=1;
+  for(let v=0;v<=4;v+=1){ ctx.beginPath(); ctx.moveTo(0,y(v)); ctx.lineTo(W,y(v)); ctx.stroke();
+    ctx.fillStyle='#4a5a74'; ctx.font='10px ui-monospace'; ctx.fillText(v+'g',4,y(v)-4); }
+  ctx.setLineDash([4,4]);
+  ctx.strokeStyle='#2b6b55'; ctx.beginPath(); ctx.moveTo(0,y(0.55)); ctx.lineTo(W,y(0.55)); ctx.stroke();
+  ctx.strokeStyle='#6b3a2b'; ctx.beginPath(); ctx.moveTo(0,y(2.2)); ctx.lineTo(W,y(2.2)); ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle='#3f4a60'; ctx.font='10px ui-monospace';
+  ctx.fillText('free-fall',W-58,y(0.55)-5); ctx.fillText('impact',W-48,y(2.2)-5);
+
+  ctx.strokeStyle='#2ee6a8'; ctx.lineWidth=1.8; ctx.beginPath();
+  trace.forEach((v,k)=>{ const x=W-(trace.length-1-k)*(W/MAXP); k?ctx.lineTo(x,y(v)):ctx.moveTo(x,y(v)); });
+  ctx.stroke();
+  if(trace.length){
+    const lx=W, ly=y(trace[trace.length-1]);
+    ctx.fillStyle='#2ee6a8'; ctx.beginPath(); ctx.arc(lx-1,ly,3,0,7); ctx.fill();
+  }
+}
+
+/* ---------- loop ---------- */
+setInterval(()=>{
+  const now=performance.now();
+  ts += 0.05;
+  sampleSensor(now);
+  trace.push(accel); if(trace.length>MAXP) trace.shift();
+  detect(now);
+
+  if(mode==='cloud' && linkUp){ rawBytes += 15000; }        // ~2.4 Mbps continuous video/sensor uplink
+  $('#pRaw').textContent = rawBytes>1e6 ? (rawBytes/1e6).toFixed(1)+' MB' : (rawBytes/1024).toFixed(0)+' kB';
+  $('#sUp').textContent  = rawBytes>1e6 ? (rawBytes/1e6).toFixed(1)+' MB' : (rawBytes/1024).toFixed(0)+' kB';
+  render();
+},50);
+
+fit();
+setStage('idle');
+render();
+addLog('edge node online · on-device model armed · raw stream stays local','');
+</script>
+</body>
+</html>
